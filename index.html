@@ -12,7 +12,7 @@ const REGISTRO_CONFIG={
   avisoVersion:'2026-11-22'
 };
 
-const S={stage:'home',answers:{},scores:null,unit:0,checks:{},activities:{},postAnswers:{},postDone:false,identity:null,remoteSession:null,diagnosisSaved:false,registrationBusy:false};
+const S={stage:'home',answers:{},scores:null,unit:0,checks:{},activities:{},workshop:{},postAnswers:{},postDone:false,identity:null,remoteSession:null,diagnosisSaved:false,registrationBusy:false};
 const ROOT=document.getElementById('stage');const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 function go(stage){S.stage=stage;render();window.scrollTo({top:0,behavior:'instant'})}
@@ -143,7 +143,8 @@ function result(){
 
 function unitQuestions(unitIndex){let u=DATA.units[unitIndex];return [...u.checks,...(weak(u.category)?u.repair:[])];}
 function answeredUnit(unitIndex){let arr=S.checks[unitIndex]||{};return Object.keys(arr).length===unitQuestions(unitIndex).length}
-function unitCompleted(unitIndex){return answeredUnit(unitIndex)}
+function workshopReady(){const w=S.workshop||{};return ['cmpExperience','cmpNeed','cmpProblem','cmpGpt','cmpDecision','cmpPilot','cmpLearning'].every(k=>(w[k]||'').trim().length>=8)}
+function unitCompleted(unitIndex){return answeredUnit(unitIndex)&&(unitIndex!==7||workshopReady())}
 function readyPost(){return routeCompleted()}
 function renderCheck(q,j,unitIndex){let selected=(S.checks[unitIndex]||{})[j];let marked=Number.isInteger(selected);
  return `<div class="question"><div class="kicker">${j<2?'Comprobación':'Refuerzo adaptativo'} · reactivo ${j+1} de ${unitQuestions(unitIndex).length}</div><fieldset><legend>${esc(q.q)}</legend>${q.options.map((opt,i)=>`<button class="choice ${marked?(i===q.correct?'correct':i===selected?'wrong':''):''}" data-unitq="${j}" data-answer="${i}" ${marked?'disabled':''}>${String.fromCharCode(65+i)}. ${esc(opt)}</button>`).join('')}</fieldset>${marked?`<div class="feedback ${selected===q.correct?'feed-ok':'feed-bad'}"><b>${selected===q.correct?'Respuesta correcta.':'Respuesta por revisar; puedes continuar.'}</b> ${esc(q.explanation)}<br/><span class="small">Respuesta esperada: ${esc(q.options[q.correct])}</span></div>`:''}</div>`}
@@ -153,47 +154,110 @@ function unitView(){
  const u=DATA.units[S.unit],uQ=unitQuestions(S.unit),done=unitCompleted(S.unit);
  const expert=S.unit===7&&S.scores.total>=11;
  const lessonList=u.lessons;
- ROOT.innerHTML=`<section class="panel"><div class="eyebrow">Etapa 3 · Tu formación seleccionada</div><h2>${S.unit===7?'Taller integrador':'Unidad '+(S.unit+1)}. ${esc(u.title)}</h2><p class="muted"><b>Objetivo:</b> ${esc(u.goal)} · Tiempo orientativo: ${esc(u.duration)}</p><nav class="unitnav" aria-label="Ruta seleccionada">${route.map((i,p)=>`<button data-unit="${i}" class="${i===S.unit?'active':''}" title="${esc(DATA.units[i].title)}">${p+1}. ${i===7?'Taller':'Unidad '+(i+1)}${unitCompleted(i)?' ✓':''}</button>`).join('')}</nav><div class="notice"><b>Unidad seleccionada por tu diagnóstico.</b> ${expert?'Tu resultado inicial fue alto. Este taller incluye todas las instrucciones de práctica y un ejercicio de comparación más exigente.':`Con ${S.unit===7?'el taller final':esc(DATA.domains[u.category])}, esta unidad atiende errores detectados o competencias con menor puntuación.`} Incluye <b>${uQ.length} preguntas</b> de comprobación. El resultado diagnóstico no equivale a una certificación.</div><div class="topline"><div style="width:${route.filter(i=>unitCompleted(i)).length/route.length*100}%"></div></div><p class="progressline">Progreso: ${route.filter(i=>unitCompleted(i)).length}/${route.length} unidades asignadas completadas.</p><div id="lessons">${lessonList.map(([h,t,ex])=>`<article class="lesson"><h3>${esc(h)}</h3><div class="lesson-body">${esc(t).split("\n\n").map(par=>`<p>${par.replace(/\n/g,"<br>")}</p>`).join("")}</div><div class="example"><strong>Ejemplo:</strong> ${esc(ex)}</div></article>`).join('')}</div>${S.unit===2?`<div class="sep"></div><h3>Acceso a las plataformas</h3><div class="grid3">${DATA.toolLinks.map(x=>`<div class="toolcard"><h3>${esc(x.name)}</h3><p>${esc(x.note)}</p><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">Abrir ${esc(x.name)} ↗</a></div>`).join('')}</div><div class="notice">La mayor parte de las plataformas ofrecen opciones gratuitas, con límites de uso y disponibilidad que pueden variar. No necesitas pagar para resolver este ejercicio básico.</div>`:''}${S.unit===3?promptBuilder():''}${S.unit===7?comparison():''}<div class="callout"><div class="kicker">Transferencia a tu actividad</div><h3>${expert?'Reto aplicado avanzado':'Actividad práctica'}</h3><p>${esc(expert?u.advanced:u.activity)}</p>${weak(u.category)?'<p class="small"><b>Apoyo:</b> usa primero un caso ficticio, identifica contexto y objetivo, y revisa los ejemplos antes de contestar.</p>':''}<label class="checkrow"><input type="checkbox" id="activitydone" ${S.activities[S.unit]?'checked':''}/> <span>He realizado la actividad o su simulación (opcional: esta casilla no bloquea el avance).</span></label></div><h3>Comprueba lo aprendido</h3><p class="small muted">Recibirás retroalimentación inmediata. Un error no bloquea la siguiente unidad; solo necesitas responder todos los reactivos.</p><div id="unitqs">${uQ.map((q,j)=>renderCheck(q,j,S.unit)).join('')}</div><div class="actions"><button class="btn secondary" id="prevunit" ${pos===0?'disabled':''}>Anterior</button><button class="btn" id="nextunit">${pos===route.length-1?'Ir a la evaluación final':'Siguiente tema asignado'}</button><span class="small muted" id="unit-warning" role="status" aria-live="polite">${done?'Unidad completada.':'Responde todos los reactivos; no necesitas acertarlos todos para continuar.'}</span></div></section>`;
+ ROOT.innerHTML=`<section class="panel"><div class="eyebrow">Etapa 3 · Tu formación seleccionada</div><h2>${S.unit===7?'Taller integrador':'Unidad '+(S.unit+1)}. ${esc(u.title)}</h2><p class="muted"><b>Objetivo:</b> ${esc(u.goal)} · Tiempo orientativo: ${esc(u.duration)}</p><nav class="unitnav" aria-label="Ruta seleccionada">${route.map((i,p)=>`<button data-unit="${i}" class="${i===S.unit?'active':''}" title="${esc(DATA.units[i].title)}">${p+1}. ${i===7?'Taller':'Unidad '+(i+1)}${unitCompleted(i)?' ✓':''}</button>`).join('')}</nav><div class="notice"><b>Unidad seleccionada por tu diagnóstico.</b> ${expert?'Tienes experiencia previa. Elige un reto realista para aplicar tus conocimientos y comprobar su utilidad.':`${S.unit===7?'Este taller parte de tu experiencia y termina con una prueba pequeña de aplicación.':'Esta unidad atiende temas donde conviene reforzar tu aprendizaje.'}`} Incluye <b>${uQ.length} preguntas</b> de comprobación. El resultado diagnóstico no equivale a una certificación.</div><div class="topline"><div style="width:${route.filter(i=>unitCompleted(i)).length/route.length*100}%"></div></div><p class="progressline">Progreso: ${route.filter(i=>unitCompleted(i)).length}/${route.length} unidades asignadas completadas.</p><div id="lessons">${lessonList.map(([h,t,ex])=>`<article class="lesson"><h3>${esc(h)}</h3><div class="lesson-body">${esc(t).split("\n\n").map(par=>`<p>${par.replace(/\n/g,"<br>")}</p>`).join("")}</div><div class="example"><strong>Ejemplo:</strong> ${esc(ex)}</div></article>`).join('')}</div>${S.unit===2?`<div class="sep"></div><h3>Acceso a las plataformas</h3><div class="grid3">${DATA.toolLinks.map(x=>`<div class="toolcard"><h3>${esc(x.name)}</h3><p>${esc(x.note)}</p><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">Abrir ${esc(x.name)} ↗</a></div>`).join('')}</div><div class="notice">La mayor parte de las plataformas ofrecen opciones gratuitas, con límites de uso y disponibilidad que pueden variar. No necesitas pagar para resolver este ejercicio básico.</div>`:''}${S.unit===3?promptBuilder():''}${S.unit===7?comparison():''}<div class="callout"><div class="kicker">Transferencia a tu actividad</div><h3>${expert?'Reto aplicado avanzado':'Actividad práctica'}</h3><p>${esc(expert?u.advanced:u.activity)}</p>${weak(u.category)?'<p class="small"><b>Apoyo:</b> usa primero un caso ficticio, identifica contexto y objetivo, y revisa los ejemplos antes de contestar.</p>':''}<label class="checkrow"><input type="checkbox" id="activitydone" ${S.activities[S.unit]?'checked':''}/> <span>${S.unit===7?'He revisado mi trabajo. La ficha de aplicación es necesaria para cerrar este taller.':'He realizado la actividad o su simulación (opcional: esta casilla no bloquea el avance).'}</span></label></div><h3>Comprueba lo aprendido</h3><p class="small muted">Recibirás retroalimentación inmediata. Un error no bloquea la siguiente unidad; solo necesitas responder todos los reactivos.</p><div id="unitqs">${uQ.map((q,j)=>renderCheck(q,j,S.unit)).join('')}</div><div class="actions"><button class="btn secondary" id="prevunit" ${pos===0?'disabled':''}>Anterior</button><button class="btn" id="nextunit">${pos===route.length-1?'Ir a la evaluación final':'Siguiente tema asignado'}</button><span class="small muted" id="unit-warning" role="status" aria-live="polite">${done?'Unidad completada.':'Completa las preguntas y, en el taller, la ficha de aplicación.'}</span></div></section>`;
  document.querySelectorAll('[data-unit]').forEach(b=>b.onclick=()=>{const i=+b.dataset.unit,p=route.indexOf(i);if(p<=pos||route.slice(0,p).every(x=>unitCompleted(x))){S.unit=i;unitView()}else alert('Completa primero los temas anteriores de tu ruta.')});
  document.querySelectorAll('[data-unitq]').forEach(b=>b.onclick=()=>{let j=+b.dataset.unitq,k=+b.dataset.answer;S.checks[S.unit]??={};if(S.checks[S.unit][j]===undefined){S.checks[S.unit][j]=k;const y=window.scrollY;unitView();window.scrollTo(0,y)}});
  $('#activitydone').onchange=e=>{S.activities[S.unit]=e.target.checked};
  $('#prevunit').onclick=()=>{if(pos>0){S.unit=route[pos-1];unitView()}};
- $('#nextunit').onclick=()=>{if(!unitCompleted(S.unit)){let a=unitQuestions(S.unit),ans=S.checks[S.unit]||{};let first=a.findIndex((q,i)=>!Number.isInteger(ans[i]));const target=document.querySelectorAll('#unitqs .question')[Math.max(0,first)];const warn=document.getElementById('unit-warning');if(warn){warn.textContent='Puedes avanzar aunque te equivoques; solo falta contestar '+(a.length-Object.keys(ans).length)+' reactivo(s).';}target?.scrollIntoView({block:'center',behavior:'smooth'});return;}if(pos===route.length-1)go('post');else{S.unit=route[pos+1];unitView();window.scrollTo({top:0,behavior:'instant'})}};
+ $('#nextunit').onclick=()=>{if(S.unit===7&&!workshopReady()){const e=$('#workshopStatus');if(e){e.textContent='Para continuar, completa la ficha: experiencia, necesidad, instrucción, resultado probado, decisión, pequeña prueba y aprendizaje.';e.scrollIntoView({block:'center',behavior:'smooth'});}return;}if(!unitCompleted(S.unit)){let a=unitQuestions(S.unit),ans=S.checks[S.unit]||{};let first=a.findIndex((q,i)=>!Number.isInteger(ans[i]));const target=document.querySelectorAll('#unitqs .question')[Math.max(0,first)];const warn=document.getElementById('unit-warning');if(warn){warn.textContent='Puedes avanzar aunque te equivoques; solo falta contestar '+(a.length-Object.keys(ans).length)+' reactivo(s).';}target?.scrollIntoView({block:'center',behavior:'smooth'});return;}if(pos===route.length-1)go('post');else{S.unit=route[pos+1];unitView();window.scrollTo({top:0,behavior:'instant'})}};
  const cp=$('#copyPrompt');if(cp)cp.onclick=()=>fallbackCopy(constructPrompt());
  ['ctx','task','data','limits','output'].forEach(id=>{let el=$('#'+id);if(el)el.oninput=()=>$('#promptOutput').textContent=constructPrompt()});
- const ownBtn=$('#createExercisePrompt');if(ownBtn)ownBtn.onclick=()=>{const el=$('#cmpProblem');if(el){el.value='';el.focus()}};
- const exampleBtn=$('#useExamplePrompt');if(exampleBtn)exampleBtn.onclick=()=>{const el=$('#cmpProblem');if(el){el.value='Tengo una papelería pequeña. Propón tres respuestas amables para las preguntas más frecuentes de mis clientes. Cada respuesta debe tener máximo 40 palabras. No inventes precios ni horarios.';el.focus()}};
- const btnPrompt=$('#copyExercisePrompt');if(btnPrompt)btnPrompt.onclick=()=>fallbackCopy($('#cmpProblem')?.value||'');
- const btn=$('#copyComparison');if(btn)btn.onclick=()=>fallbackCopy('Instrucción probada: '+($('#cmpProblem')?.value||'')+'\nChatGPT: '+($('#cmpGpt')?.value||'')+'\nClaude: '+($('#cmpClaude')?.value||'')+'\nEvidencia: '+($('#cmpEvidence')?.value||'')+'\nDecisión: '+($('#cmpDecision')?.value||'')+'\nCorrección necesaria: '+($('#cmpFix')?.value||'')+'\nPrueba pequeña: '+($('#cmpPilot')?.value||''));
+ if(S.unit===7)attachWorkshopHandlers();
 }
 
 function promptBuilder(){return `<section class="panel"><div class="kicker">Herramienta de práctica</div><h3>Constructor de prompts</h3><div class="formgrid"><div class="field"><label for="ctx">Contexto</label><textarea id="ctx">Tengo una pequeña empresa de servicios con cinco colaboradores.</textarea></div><div class="field"><label for="task">Objetivo</label><textarea id="task">Mejorar las respuestas a clientes sin inventar datos de desempeño.</textarea></div><div class="field"><label for="data">Datos</label><textarea id="data">Solo conocemos que existen quejas; aún no medimos tiempos.</textarea></div><div class="field"><label for="limits">Restricciones</label><textarea id="limits">Sin revelar información personal ni asumir presupuesto adicional.</textarea></div><div class="field"><label for="output">Entrega</label><select id="output"><option>Tabla de acciones, responsable, evidencia y riesgo</option><option>Guía de trabajo de siete días</option><option>Diagnóstico con datos faltantes</option></select></div></div><pre class="prompt" id="promptOutput">${esc(constructPromptDefault())}</pre><div class="actions"><button class="btn secondary" id="copyPrompt">Copiar este prompt</button><a class="btn ghost" target="_blank" rel="noopener" href="https://chatgpt.com">Abrir ChatGPT</a><a class="btn ghost" target="_blank" rel="noopener" href="https://claude.ai">Abrir Claude</a><a class="btn ghost" target="_blank" rel="noopener" href="https://gemini.google.com">Abrir Gemini</a></div></section>`}
 function constructPromptDefault(){return 'CONTEXTO: Tengo una pequeña empresa de servicios con cinco colaboradores.\nOBJETIVO: Mejorar las respuestas a clientes sin inventar datos de desempeño.\nDATOS: Solo conocemos que existen quejas; aún no medimos tiempos.\nRESTRICCIONES: Sin revelar información personal ni asumir presupuesto adicional.\nENTREGA: Tabla de acciones, responsable, evidencia y riesgo\nVERIFICACIÓN: Distingue hechos de supuestos. Solicita datos faltantes. No inventes cifras.'}
 function constructPrompt(){return ['CONTEXTO: '+($('#ctx')?.value||''),'OBJETIVO: '+($('#task')?.value||''),'DATOS: '+($('#data')?.value||''),'RESTRICCIONES: '+($('#limits')?.value||''),'ENTREGA: '+($('#output')?.value||''),'VERIFICACIÓN: Distingue hechos de supuestos. Solicita datos faltantes. No inventes cifras.'].join('\n')}
+function attachWorkshopHandlers(){
+ const w=S.workshop;
+ document.querySelectorAll('[data-workshop-field]').forEach(el=>el.oninput=()=>{w[el.id]=el.value});
+ const cases={
+  comercio:{
+   cmpExperience:'En una tienda respondo frecuentemente las mismas preguntas.',
+   cmpNeed:'Preparar respuestas breves para consultas habituales sin inventar precios ni horarios.',
+   cmpProblem:'Tengo una tienda ficticia. Redacta tres respuestas breves y amables a preguntas frecuentes de clientes. Máximo 40 palabras cada una. No inventes precios ni horarios.'
+  },
+  oficina:{
+   cmpExperience:'En mi trabajo tenemos reuniones y a veces se pierden los acuerdos.',
+   cmpNeed:'Organizar una reunión breve y dejar un resumen con las tareas acordadas.',
+   cmpProblem:'Trabajo en una oficina ficticia con cinco personas. Prepara una agenda de 25 minutos y un formato sencillo para anotar acuerdos. No inventes nombres ni fechas.'
+  },
+  cotidiano:{
+   cmpExperience:'Tengo que organizar una actividad familiar y me cuesta preparar los detalles.',
+   cmpNeed:'Hacer una lista clara de tareas y un plan sencillo para organizar la actividad.',
+   cmpProblem:'Organizaré una reunión familiar ficticia de dos horas para diez personas. Sugiere una lista de tareas y un horario sencillo. No inventes costos ni información personal.'
+  }
+ };
+ const status=$('#workshopStatus');
+ const setField=(id,value)=>{w[id]=value;const el=$('#'+id);if(el)el.value=value};
+ document.querySelectorAll('[data-workshop-case]').forEach(btn=>btn.onclick=()=>{
+  const preset=cases[btn.dataset.workshopCase];if(!preset)return;
+  for(const [key,value] of Object.entries(preset))setField(key,value);
+  if(status)status.textContent='Ejemplo cargado. Puedes modificarlo con tus propias palabras.';
+ });
+ const own=$('#createExercisePrompt');if(own)own.onclick=()=>{
+  for(const k of ['cmpExperience','cmpNeed','cmpProblem'])setField(k,'');
+  $('#cmpExperience')?.focus();
+  if(status)status.textContent='Describe tu experiencia y tu necesidad. Después escribe o construye tu instrucción.';
+ };
+ const draft=$('#makeExercisePrompt');if(draft)draft.onclick=()=>{
+  const a=(w.cmpExperience||'').trim(),b=(w.cmpNeed||'').trim();
+  if(!a||!b){if(status)status.textContent='Primero escribe tu experiencia y lo que quieres resolver.';return;}
+  setField('cmpProblem','Situación: '+a+'\nObjetivo: '+b+'\nPropón tres acciones concretas y sencillas. Da un ejemplo. Indica qué información falta, cómo comprobar lo importante y evita inventar datos.');
+  if(status)status.textContent='Borrador listo. Léelo y modifícalo antes de copiarlo.';
+ };
+ const copyPrompt=$('#copyExercisePrompt');if(copyPrompt)copyPrompt.onclick=()=>{
+  const prompt=(w.cmpProblem||'').trim();if(!prompt){if(status)status.textContent='Escribe primero tu instrucción.';return;}
+  fallbackCopy(prompt);
+ };
+ const review=$('#reviewWorkshop');if(review)review.onclick=()=>{
+  const required=[['cmpExperience','tu experiencia previa'],['cmpNeed','tu necesidad'],['cmpProblem','tu instrucción'],['cmpGpt','qué ocurrió en tu prueba'],['cmpDecision','qué elegiste y por qué'],['cmpPilot','tu prueba pequeña'],['cmpLearning','tu reflexión final']];
+  const missing=required.filter(([k])=>(w[k]||'').trim().length<8).map(x=>x[1]);
+  if(missing.length){if(status)status.textContent='Falta completar: '+missing.join(', ')+'.';}else{
+   if(status)status.textContent='Ficha completa. Ahora responde las preguntas de comprobación para finalizar el taller.';
+   S.activities[7]=true;
+  }
+ };
+ const copy=$('#copyComparison');if(copy)copy.onclick=()=>{
+  const names=[['Lo que ya sabía','cmpExperience'],['Problema elegido','cmpNeed'],['Mi instrucción','cmpProblem'],['Primera prueba','cmpGpt'],['Otra versión o herramienta','cmpClaude'],['Mi elección','cmpDecision'],['Corrección','cmpFix'],['Dato por comprobar','cmpEvidence'],['Prueba pequeña','cmpPilot'],['Cómo mediré el resultado','cmpSuccess'],['Mi reflexión','cmpLearning']];
+  fallbackCopy(names.map(([label,k])=>label+': '+(w[k]||'')).join('\n\n'));
+ };
+}
 function comparison(){
- const ejemplo='Tengo una papelería pequeña. Propón tres respuestas amables para las preguntas más frecuentes de mis clientes. Cada respuesta debe tener máximo 40 palabras. No inventes precios ni horarios.';
- return `<section class="panel"><div class="kicker">Ejercicio de la unidad 8</div><h3>Ficha de práctica: crea tu prompt y compara respuestas</h3>
- <p><b>Paso 1. Elige cómo empezar.</b> Puedes inventar tu propia instrucción o utilizar el ejemplo ya escrito.</p>
- <div class="actions"><button class="btn secondary" id="createExercisePrompt" type="button">A. Crear mi propio prompt</button><button class="btn secondary" id="useExamplePrompt" type="button">B. Usar el ejemplo</button></div>
- <div class="field"><label for="cmpProblem">Escribe aquí TU prompt (la instrucción que darás a la IA)</label><textarea id="cmpProblem" rows="5">${esc(ejemplo)}</textarea></div>
- <p class="small muted">Para uno propio, puedes empezar así: «Tengo [situación ficticia]. Necesito que redactes o propongas [tarea]. Dirigido a [público]. Responde en [formato] y no inventes datos».</p>
- <div class="actions"><button class="btn" id="copyExercisePrompt" type="button">Copiar mi prompt</button></div>
- <p><b>Paso 2. Prueba el mismo prompt dos veces.</b> Pégalo en <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPT</a> y después en <a href="https://claude.ai/" target="_blank" rel="noopener noreferrer">Claude</a>. No cambies las palabras entre una herramienta y otra.</p>
- <p><b>Paso 3. Compara ambas respuestas.</b> Escribe una ventaja y una cosa que mejorarías de cada una.</p>
+ const w=S.workshop||{};
+ const v=k=>esc(w[k]||'');
+ return `<section class="panel" id="workshopPanel">
+ <div class="kicker">Experiencia → Prueba → Reflexión</div>
+ <h3>Tu ficha de aplicación</h3>
+ <p><b>1. Elige lo que quieres resolver.</b> Puedes usar una situación propia o un ejemplo. No uses información privada de terceros.</p>
+ <div class="actions"><button type="button" class="btn secondary" id="createExercisePrompt">Mi propio caso</button><button type="button" class="btn secondary" data-workshop-case="comercio">Caso: comercio</button><button type="button" class="btn secondary" data-workshop-case="oficina">Caso: oficina</button><button type="button" class="btn secondary" data-workshop-case="cotidiano">Caso: vida diaria</button></div>
  <div class="formgrid">
- <div class="field"><label for="cmpGpt">ChatGPT: ¿qué hizo bien y qué corregirías?</label><textarea id="cmpGpt" placeholder="Ejemplo: entendió la tarea; cambiaría una frase demasiado larga"></textarea></div>
- <div class="field"><label for="cmpClaude">Claude: ¿qué hizo bien y qué corregirías?</label><textarea id="cmpClaude" placeholder="Ejemplo: fue claro; debo revisar si inventó algún dato"></textarea></div>
+ <div class="field"><label for="cmpExperience">¿Qué haces actualmente? ¿Qué has intentado?</label><textarea data-workshop-field id="cmpExperience" placeholder="Ejemplo: contesto varias veces las mismas dudas de mis clientes">${v('cmpExperience')}</textarea></div>
+ <div class="field"><label for="cmpNeed">¿Qué te gustaría resolver o mejorar?</label><textarea data-workshop-field id="cmpNeed" placeholder="Ejemplo: responder en menos tiempo sin perder claridad">${v('cmpNeed')}</textarea></div>
  </div>
- <p><b>Paso 4. Toma una decisión.</b> No basta decir «me gustó más»: escribe qué respuesta elegirías, por qué y qué harías antes de usarla.</p>
+ <p><b>2. Crea una instrucción para la IA.</b> Puedes escribirla por ti mismo o generar un borrador a partir de tus respuestas.</p>
+ <div class="actions"><button type="button" class="btn secondary" id="makeExercisePrompt">Crear borrador con mis respuestas</button></div>
+ <div class="field"><label for="cmpProblem">Mi instrucción (prompt)</label><textarea data-workshop-field id="cmpProblem" rows="5" placeholder="Describe tu situación, la tarea y el resultado que necesitas">${v('cmpProblem')}</textarea></div>
+ <div class="actions"><button type="button" class="btn" id="copyExercisePrompt">Copiar mi instrucción</button></div>
+ <p><b>3. Prueba y observa.</b> Envía el texto a <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPT</a> y, si puedes, también a <a href="https://claude.ai/" target="_blank" rel="noopener noreferrer">Claude</a>. Si solo puedes usar una, pide una segunda versión y aclara que comparaste versiones de la misma IA.</p>
  <div class="formgrid">
- <div class="field"><label for="cmpDecision">¿Cuál eliges y por qué?</label><textarea id="cmpDecision" placeholder="Elijo la de... porque..."></textarea></div>
- <div class="field"><label for="cmpFix">¿Qué cambiarías antes de utilizarla?</label><textarea id="cmpFix" placeholder="Corregiría la frase..."></textarea></div>
- <div class="field"><label for="cmpEvidence">¿Qué dato necesitas comprobar?</label><textarea id="cmpEvidence" placeholder="Ejemplo: horario real, precio o fecha. Si no aplica, explica por qué"></textarea></div>
- <div class="field"><label for="cmpPilot">¿Qué prueba pequeña harías?</label><textarea id="cmpPilot" placeholder="Ejemplo: pediría a un compañero que leyera el mensaje antes de enviarlo"></textarea></div>
+ <div class="field"><label for="cmpGpt">¿Qué ocurrió en tu primera prueba? ¿Qué sirvió y qué no?</label><textarea data-workshop-field id="cmpGpt" placeholder="Ejemplo: fue claro, pero inventó un horario">${v('cmpGpt')}</textarea></div>
+ <div class="field"><label for="cmpClaude">¿Qué cambió en otra IA o en una segunda versión? (opcional)</label><textarea data-workshop-field id="cmpClaude" placeholder="Ejemplo: fue más breve y evitó datos inventados">${v('cmpClaude')}</textarea></div>
  </div>
- <div class="example"><strong>Ejemplo ficticio de una respuesta final:</strong> «Elijo Claude porque sus mensajes son claros. Cambiaría una frase formal. Comprobaría el horario. Pediría a una persona que lea el texto antes de publicarlo».</div>
- <div class="actions"><button class="btn secondary" id="copyComparison">Copiar toda mi ficha</button></div>
- <p class="small muted">Estas notas no se envían ni guardan en el servidor del curso. Copia tu ficha antes de salir de esta pantalla.</p></section>`;
+ <p><b>4. Decide y aplica.</b> Elige una respuesta y prepara una prueba pequeña, no un cambio completo.</p>
+ <div class="formgrid">
+ <div class="field"><label for="cmpDecision">¿Qué respuesta elegirías y por qué?</label><textarea data-workshop-field id="cmpDecision" placeholder="Elegiría... porque ayuda a...">${v('cmpDecision')}</textarea></div>
+ <div class="field"><label for="cmpFix">¿Qué corregirías? (opcional)</label><textarea data-workshop-field id="cmpFix" placeholder="Antes de usarla cambiaría...">${v('cmpFix')}</textarea></div>
+ <div class="field"><label for="cmpEvidence">¿Qué dato comprobarías? (opcional)</label><textarea data-workshop-field id="cmpEvidence" placeholder="Revisaría el precio, horario o fecha">${v('cmpEvidence')}</textarea></div>
+ <div class="field"><label for="cmpPilot">¿Qué prueba pequeña harías la próxima semana?</label><textarea data-workshop-field id="cmpPilot" placeholder="Pediría a dos personas que lean el mensaje">${v('cmpPilot')}</textarea></div>
+ <div class="field"><label for="cmpSuccess">¿Cómo sabrías si funcionó? (opcional)</label><textarea data-workshop-field id="cmpSuccess" placeholder="Observaría si entienden el mensaje a la primera">${v('cmpSuccess')}</textarea></div>
+ <div class="field"><label for="cmpLearning">5. ¿Qué aprendiste y dónde volverías a aplicarlo?</label><textarea data-workshop-field id="cmpLearning" placeholder="Aprendí que... La próxima semana lo usaré para...">${v('cmpLearning')}</textarea></div>
+ </div>
+ <div class="example"><strong>Ejemplo de cierre:</strong> «La respuesta es clara, pero inventó un horario. Lo corregiría, pediría a dos compañeros que la revisen y comprobaría si entienden el mensaje».</div>
+ <div class="actions"><button type="button" class="btn" id="reviewWorkshop">Revisar mi ficha</button><button type="button" class="btn secondary" id="copyComparison">Copiar mi trabajo</button></div>
+ <p class="small muted" role="status" aria-live="polite" id="workshopStatus">Completa tu experiencia, problema, instrucción, resultado, decisión, prueba pequeña y reflexión.</p>
+ <p class="small muted">Esta ficha solo permanece en la página abierta: no se envía al servidor. Cópiala antes de cerrar.</p>
+ </section>`;
 }
 function fallbackCopy(txt){let t=document.createElement('textarea');t.value=txt;document.body.appendChild(t);t.select();try{document.execCommand('copy');alert('Texto copiado al portapapeles.')}catch(e){alert('Selecciona el texto para copiarlo.')}t.remove()}
 function posttest(){
